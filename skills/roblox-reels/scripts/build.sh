@@ -5,7 +5,12 @@
 set -euo pipefail
 SKILL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="${PYTHON:-python3}"; VOICE="${1:-af_heart}"; SPEED="${2:-1.3}"
-SCALE="${SCALE:-1.3333}"; CONC="${CONCURRENCY:-8}"; COMP="${COMP:-HatTown}"; FRAMES="${FRAMES:-1260}"
+SCALE="${SCALE:-1.3333}"; CONC="${CONCURRENCY:-8}"; COMP="${COMP:-HatTown}"
+# Reel length: FRAMES if set, else TOTAL from the project's story.ts, else 1260.
+if [ -z "${FRAMES:-}" ]; then
+  FRAMES=$(sed -nE 's/^export const TOTAL = ([0-9]+);.*/\1/p' src/hat/story.ts 2>/dev/null || true)
+fi
+export FRAMES="${FRAMES:-1260}"
 mkdir -p story/voice audio out/captions out/final out/qa
 
 echo "1/7 voice";   "$PY" "$SKILL/scripts/tts.py" "$VOICE" "$SPEED" story/voice/voice.wav
@@ -18,7 +23,9 @@ echo "4/7 frames (software GL is slow: keep concurrency <= 16)"
 rm -rf out/frames
 npx remotion render src/index.ts "$COMP" out/frames --sequence --image-format=jpeg --jpeg-quality=95 --scale "$SCALE" --gl=swangle --concurrency "$CONC" --timeout 240000
 echo "5/7 encode"
-ffmpeg -y -v error -framerate 30 -i out/frames/element-%04d.jpeg -i audio/mix.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -crf 16 -preset slow -pix_fmt yuv420p -c:a aac -b:a 256k -shortest -movflags +faststart out/final/clean.mp4
+# Remotion pads frame numbers to the width of the last one: 3 digits under 1000 frames, 4 from 1000.
+FIRST=(out/frames/element-*.jpeg); NUM="${FIRST[0]##*-}"; NUM="${NUM%.jpeg}"
+ffmpeg -y -v error -framerate 30 -i "out/frames/element-%0${#NUM}d.jpeg" -i audio/mix.wav -map 0:v:0 -map 1:a:0 -c:v libx264 -crf 16 -preset slow -pix_fmt yuv420p -c:a aac -b:a 256k -shortest -movflags +faststart out/final/clean.mp4
 echo "6/7 captions"
 W=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 out/final/clean.mp4); H=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 out/final/clean.mp4)
 "$PY" "$SKILL/scripts/captions.py" story/voice/words.json out/captions --w "$W" --h "$H" --frames "$FRAMES" --max-width 0.64 ${KEYS:+--keys "$KEYS"}

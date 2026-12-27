@@ -1,7 +1,7 @@
 # Sound (cartoon-3d-short step 8, simplified): event table -> synthesized SFX + the user's music bed ducked
 # under the voice, music drop on the "quiet" beat, -14 LUFS-ish master. Output 48 kHz, exact video length.
-import json, numpy as np, soundfile as sf
-SR, FPS, TOTAL = 48000, 30, 1260
+import json, os, numpy as np, soundfile as sf
+SR, FPS, TOTAL = 48000, 30, int(os.environ.get("FRAMES", 1260))
 N = int(TOTAL / FPS * SR)
 words = json.load(open('story/voice/words.json'))
 lines = {}
@@ -13,7 +13,7 @@ def ld(p):
 voice = ld('story/voice/voice_t.wav')[:, 0]
 v = np.zeros(N); v[:min(N, len(voice))] = voice[:N]
 music = ld('audio/numbers-bgm.wav')
-m = np.zeros((N, 2)); m[:] = music[:N]
+m = np.resize(music, (N, 2))  # loops the bed when it is shorter than the reel
 r = np.random.default_rng(3)
 t = lambda d: np.arange(int(d * SR)) / SR
 def env(n, a=0.004, d=0.12):
